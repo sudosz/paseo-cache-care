@@ -63,6 +63,7 @@ export function Dashboard({ theme, layout }: PluginScreenProps) {
   const [actionFilter, setActionFilter] = useState<ActionFilter>("all");
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
+  const [activeSegment, setActiveSegment] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("size");
   const [sortDesc, setSortDesc] = useState(true);
   const [confirm, setConfirm] = useState(false);
@@ -105,7 +106,8 @@ export function Dashboard({ theme, layout }: PluginScreenProps) {
   const measuredTotal = entries.filter(e => e.cleanable).reduce((n, e) => n + (e.bytes ?? 0), 0);
   const unmeasuredPaths = entries.filter(e => e.cleanable && e.path && e.bytes === null).length;
   const disk = inspect.data?.disk;
-  const lowDisk = !!disk && disk.total > 0 && disk.free < 10 * 1024 ** 3;
+  const usedPct = disk && disk.total > 0 ? Math.round((disk.used / disk.total) * 100) : 0;
+  const lowDisk = !!disk && disk.total > 0 && (disk.free < 10 * 1024 ** 3 || usedPct >= 90);
   const layerSegments = chartLayers
     .map(name => ({
       name,
@@ -114,6 +116,46 @@ export function Dashboard({ theme, layout }: PluginScreenProps) {
     }))
     .filter(segment => segment.bytes > 0);
   const otherUsed = disk ? Math.max(0, disk.used - layerSegments.reduce((n, segment) => n + segment.bytes, 0)) : 0;
+  const barSegments = disk
+    ? [
+        ...layerSegments.map(segment => ({
+          key: segment.name,
+          label: segment.name,
+          bytes: segment.bytes,
+          color: c.foreground,
+          opacity: segment.opacity,
+          striped: false,
+          note: `${segment.name} cache layer`,
+        })),
+        ...(otherUsed > 0
+          ? [
+              {
+                key: "other",
+                label: "Other used",
+                bytes: otherUsed,
+                color: c.foregroundMuted,
+                opacity: 0.18,
+                striped: false,
+                note: "Used space outside measured caches",
+              },
+            ]
+          : []),
+        ...(disk.free > 0
+          ? [
+              {
+                key: "free",
+                label: "Free",
+                bytes: disk.free,
+                color: c.foreground,
+                opacity: 1,
+                striped: true,
+                note: "Available space",
+              },
+            ]
+          : []),
+      ]
+    : [];
+  const activeInfo = activeSegment ? barSegments.find(segment => segment.key === activeSegment) : undefined;
   const working = inspect.isPending || cleanup.isPending;
   const filterCount = [layer !== "All", actionFilter !== "all", selectedOnly, showUnavailable].filter(Boolean).length;
   const hasFilters = filterCount > 0 || !!query.trim();
@@ -291,47 +333,78 @@ export function Dashboard({ theme, layout }: PluginScreenProps) {
 
       {disk && disk.total > 0 && (
         <View style={{ borderWidth: 1, borderColor: border, borderRadius: 10, padding: 12, gap: 9 }}>
-          <View style={{ flexDirection: "row", height: 10, borderRadius: 999, overflow: "hidden", backgroundColor: border, gap: 1 }}>
-            {layerSegments.map(segment => (
-              <View key={segment.name} style={{ flex: Math.max(segment.bytes, 0.0001), backgroundColor: c.foreground, opacity: segment.opacity }} />
-            ))}
-            {otherUsed > 0 && (
-              <View style={{ flex: Math.max(otherUsed, 0.0001), backgroundColor: c.foregroundMuted, opacity: 0.18 }} />
-            )}
-            {disk.free > 0 && (
-              <View style={{ flex: Math.max(disk.free, 0.0001), flexDirection: "row", backgroundColor: c.surface0 }}>
-                {hatchStripes(18, c.foreground, c.surface0)}
-              </View>
-            )}
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel={`Disk usage: ${size(disk.used)} used, ${size(disk.free)} free of ${size(disk.total)}`}
+            accessibilityValue={{ min: 0, max: Math.round(disk.total), now: Math.round(disk.used), text: `${usedPct}% used, ${size(disk.free)} free` }}
+            style={{ flexDirection: "row", height: 10, borderRadius: 999, overflow: "hidden", backgroundColor: border, gap: 1 }}
+          >
+            {barSegments.map(segment => {
+              const dimmed = activeSegment !== null && activeSegment !== segment.key;
+              return (
+                <Pressable
+                  key={segment.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${segment.label}: ${size(segment.bytes)}`}
+                  onPress={() => setActiveSegment(activeSegment === segment.key ? null : segment.key)}
+                  onHoverIn={() => setActiveSegment(segment.key)}
+                  onHoverOut={() => setActiveSegment(current => (current === segment.key ? null : current))}
+                  onFocus={() => setActiveSegment(segment.key)}
+                  onBlur={() => setActiveSegment(current => (current === segment.key ? null : current))}
+                  style={{
+                    flex: Math.max(segment.bytes, 0.0001),
+                    flexDirection: "row",
+                    backgroundColor: segment.striped ? c.surface0 : segment.color,
+                    opacity: segment.striped ? (dimmed ? 0.45 : 1) : dimmed ? segment.opacity * 0.35 : segment.opacity,
+                  }}
+                >
+                  {segment.striped ? hatchStripes(18, c.foreground, c.surface0) : null}
+                </Pressable>
+              );
+            })}
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-            {layerSegments.map(segment => (
-              <View key={segment.name} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: c.foreground, opacity: segment.opacity }} />
-                <Text style={muted}>{segment.name} {size(segment.bytes)}</Text>
-              </View>
-            ))}
-            {otherUsed > 0 && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: c.foregroundMuted, opacity: 0.18 }} />
-                <Text style={muted}>Other used {size(otherUsed)}</Text>
-              </View>
-            )}
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-              <View style={{ width: 14, height: 8, borderRadius: 2, overflow: "hidden", flexDirection: "row", borderWidth: 1, borderColor: border }}>
-                {hatchStripes(5, c.foreground, c.surface0)}
-              </View>
-              <Text style={muted}>Free {size(disk.free)}</Text>
-            </View>
+            {barSegments.map(segment => {
+              const dimmed = activeSegment !== null && activeSegment !== segment.key;
+              return (
+                <Pressable
+                  key={segment.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${segment.label}: ${size(segment.bytes)}`}
+                  onPress={() => setActiveSegment(activeSegment === segment.key ? null : segment.key)}
+                  onHoverIn={() => setActiveSegment(segment.key)}
+                  onHoverOut={() => setActiveSegment(current => (current === segment.key ? null : current))}
+                  onFocus={() => setActiveSegment(segment.key)}
+                  onBlur={() => setActiveSegment(current => (current === segment.key ? null : current))}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 5, opacity: dimmed ? 0.5 : 1 }}
+                >
+                  {segment.striped ? (
+                    <View style={{ width: 14, height: 8, borderRadius: 2, overflow: "hidden", flexDirection: "row", borderWidth: 1, borderColor: border }}>
+                      {hatchStripes(5, c.foreground, c.surface0)}
+                    </View>
+                  ) : (
+                    <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: segment.color, opacity: segment.opacity }} />
+                  )}
+                  <Text style={muted}>{segment.label} {size(segment.bytes)}</Text>
+                </Pressable>
+              );
+            })}
           </View>
-          <Text style={muted}>{size(disk.used)} used · {size(disk.free)} free of {size(disk.total)}</Text>
+          <Text style={muted}>
+            {activeInfo
+              ? `${activeInfo.label}: ${size(activeInfo.bytes)} · ${((activeInfo.bytes / disk.total) * 100).toFixed(1)}% of disk · ${activeInfo.note}`
+              : "Hover or tap a segment for details."}
+          </Text>
+          <Text style={muted}>{size(disk.used)} used · {size(disk.free)} free of {size(disk.total)} ({usedPct}% used)</Text>
         </View>
       )}
 
       {lowDisk && (
-        <View style={{ borderWidth: 1, borderColor: border, borderRadius: 10, padding: 12, gap: 4 }}>
-          <Text style={{ ...text, fontWeight: "600" }}>Low disk: {size(disk!.free)} free of {size(disk!.total)}</Text>
+        <View style={{ borderWidth: 1, borderColor: border, borderRadius: 10, padding: 12, gap: 6 }}>
+          <Text style={{ ...text, fontWeight: "600" }}>Low disk: {usedPct}% used · {size(disk!.free)} free of {size(disk!.total)}</Text>
           <Text style={muted}>Review before cleaning; nothing is deleted until you confirm.</Text>
+          {inspect.data && selectable.some(e => !e.optional && !selected.includes(e.id)) && button("Select safe caches", () => selectVisible(true), false, working)}
         </View>
       )}
 

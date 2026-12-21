@@ -43,7 +43,7 @@ Command availability, operating system, permissions, and cache directories are d
 
 ## Space visibility and controls
 
-The dashboard shows total/free/used disk space and a grayscale usage bar split into measured cache layers, other used space, and a hatched free-space segment with a legend, warns below 10 GiB free, and lists the largest entries under `/workspace` as a read-only size map. After cleanup it reports the measured free-space change. These checks never delete anything.
+The dashboard shows total/free/used disk space and a grayscale usage bar split into measured cache layers, other used space, and a hatched free-space segment with a legend. Hover or tap a segment or legend item for its size, share of disk, and plain-language meaning; the bar exposes a progressbar summary for assistive tech. It warns below 10 GiB free or at 90% used and offers safe-cache selection, lists the largest entries under `/workspace` as a read-only size map, and reports measured free-space change after cleanup. These checks never delete anything.
 
 Filter by layer, type (Safe / Your call / Inspection), availability, or selected items via the compact Filters control in the list header; search by name, layer, or path; and sort by clicking Name, Layer, or Size column headers. Layer chips show counts. The cleanup plan lists selected actions with remove buttons and highlights optional selections.
 

@@ -1,7 +1,7 @@
 {
   "name": "paseo-cache-care",
   "private": true,
-  "version": "0.4.2",
+  "version": "0.5.0",
   "license": "MIT",
   "repository": "github:sudosz/paseo-cache-care",
   "files": [
