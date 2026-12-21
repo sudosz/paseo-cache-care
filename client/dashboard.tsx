@@ -22,15 +22,20 @@ const sortOptions: Array<{ key: SortKey; label: string; defaultDesc: boolean }> 
   { key: "layer", label: "Layer", defaultDesc: false },
 ];
 const statusLabel = (e: Entry) => (!e.cleanable ? "Inspection" : e.optional ? "Your call" : "Safe");
+function hatchStripes(count: number, color: string, background: string) {
+  return Array.from({ length: count }, (_, index) => (
+    <View key={index} style={{ flex: 1, backgroundColor: index % 2 === 0 ? color : background }} />
+  ));
+}
 const chartLayers = ["Build", "Downloads", "Temporary", "System", "Containers", "Environments", "Android"];
 const layerShades: Record<string, number> = {
-  Build: 0.95,
-  Downloads: 0.82,
-  Temporary: 0.69,
-  System: 0.56,
-  Containers: 0.44,
-  Environments: 0.33,
-  Android: 0.23,
+  Build: 0.85,
+  Downloads: 0.74,
+  Temporary: 0.63,
+  System: 0.52,
+  Containers: 0.41,
+  Environments: 0.31,
+  Android: 0.22,
 };
 
 export function Dashboard({ theme, layout }: PluginScreenProps) {
@@ -291,10 +296,12 @@ export function Dashboard({ theme, layout }: PluginScreenProps) {
               <View key={segment.name} style={{ flex: Math.max(segment.bytes, 0.0001), backgroundColor: c.foreground, opacity: segment.opacity }} />
             ))}
             {otherUsed > 0 && (
-              <View style={{ flex: Math.max(otherUsed, 0.0001), backgroundColor: c.foregroundMuted, opacity: 0.22 }} />
+              <View style={{ flex: Math.max(otherUsed, 0.0001), backgroundColor: c.foregroundMuted, opacity: 0.18 }} />
             )}
             {disk.free > 0 && (
-              <View style={{ flex: Math.max(disk.free, 0.0001), backgroundColor: c.accent }} />
+              <View style={{ flex: Math.max(disk.free, 0.0001), flexDirection: "row", backgroundColor: c.surface0 }}>
+                {hatchStripes(18, c.foreground, c.surface0)}
+              </View>
             )}
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
@@ -306,12 +313,14 @@ export function Dashboard({ theme, layout }: PluginScreenProps) {
             ))}
             {otherUsed > 0 && (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: c.foregroundMuted, opacity: 0.22 }} />
+                <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: c.foregroundMuted, opacity: 0.18 }} />
                 <Text style={muted}>Other used {size(otherUsed)}</Text>
               </View>
             )}
             <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-              <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: c.accent }} />
+              <View style={{ width: 14, height: 8, borderRadius: 2, overflow: "hidden", flexDirection: "row", borderWidth: 1, borderColor: border }}>
+                {hatchStripes(5, c.foreground, c.surface0)}
+              </View>
               <Text style={muted}>Free {size(disk.free)}</Text>
             </View>
           </View>
