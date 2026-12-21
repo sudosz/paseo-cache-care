@@ -1,6 +1,6 @@
 # Cache Care
 
-Inspect developer caches and run selected cleanup actions from Paseo. A grouped dashboard shows measured disk usage, available tools, optional actions, and results. A read-only disk overview shows free space with a colored usage bar split by cache layer, other used space, and free space with a legend, warns below 10 GiB, and maps the largest entries under `/workspace`; after cleanup it reports the measured free-space change. Search, filter by layer/type/availability/selection, and sort by size/name/layer before reviewing each selection. The cleanup plan lists selected actions with remove buttons and highlights optional selections.
+Inspect developer caches and run selected cleanup actions from Paseo. A grouped dashboard shows measured disk usage, available tools, optional actions, and results. A read-only disk overview shows free space with a grayscale usage bar split by cache layer, other used space, and free space with a legend, warns below 10 GiB, and maps the largest entries under `/workspace`; after cleanup it reports the measured free-space change. Search, filter by layer/type/availability/selection, and sort by size/name/layer before reviewing each selection. The cleanup plan lists selected actions with remove buttons and highlights optional selections.
 
 Rows are labelled **Safe** or **Your call**. Optional actions stay unticked, and protected roots such as `/`, `/home/paseo`, `/opt/paseo`, `/workspace`, and `/var` are refused even if a catalog entry is wrong. Known cache roots must resolve without symlinks.
 
