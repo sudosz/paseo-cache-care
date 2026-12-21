@@ -22,6 +22,20 @@ const sortOptions: Array<{ key: SortKey; label: string; defaultDesc: boolean }> 
   { key: "layer", label: "Layer", defaultDesc: false },
 ];
 const statusLabel = (e: Entry) => (!e.cleanable ? "Inspection" : e.optional ? "Your call" : "Safe");
+const chartLayers = ["Build", "Downloads", "Temporary", "System", "Containers", "Environments", "Android"];
+function parseHex(value: string): number[] | null {
+  const match = value.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!match) return null;
+  const hex = match[1].length === 3 ? match[1].split("").map(part => part + part).join("") : match[1];
+  return [0, 2, 4].map(index => parseInt(hex.slice(index, index + 2), 16));
+}
+function mixColor(a: string, b: string, weight: number) {
+  const left = parseHex(a);
+  const right = parseHex(b);
+  if (!left || !right) return a;
+  const mixed = left.map((value, index) => Math.round(value + (right[index] - value) * weight));
+  return `#${mixed.map(value => value.toString(16).padStart(2, "0")).join("")}`;
+}
 
 export function Dashboard({ theme, layout }: PluginScreenProps) {
   const scanRpc = useRpc(scan);
@@ -91,6 +105,23 @@ export function Dashboard({ theme, layout }: PluginScreenProps) {
   const unmeasuredPaths = entries.filter(e => e.cleanable && e.path && e.bytes === null).length;
   const disk = inspect.data?.disk;
   const lowDisk = !!disk && disk.total > 0 && disk.free < 10 * 1024 ** 3;
+  const layerPalette: Record<string, string> = {
+    Build: c.statusSuccess,
+    Downloads: mixColor(c.statusSuccess, c.statusWarning, 0.48),
+    Temporary: c.statusWarning,
+    System: c.statusDanger,
+    Containers: mixColor(c.statusWarning, c.statusDanger, 0.52),
+    Environments: mixColor(c.statusSuccess, c.accent, 0.45),
+    Android: mixColor(c.statusDanger, c.accent, 0.45),
+  };
+  const layerSegments = chartLayers
+    .map(name => ({
+      name,
+      color: layerPalette[name] ?? c.accent,
+      bytes: entries.filter(e => e.cleanable && e.layer === name).reduce((n, e) => n + (e.bytes ?? 0), 0),
+    }))
+    .filter(segment => segment.bytes > 0);
+  const otherUsed = disk ? Math.max(0, disk.used - layerSegments.reduce((n, segment) => n + segment.bytes, 0)) : 0;
   const working = inspect.isPending || cleanup.isPending;
   const filterCount = [layer !== "All", actionFilter !== "all", selectedOnly, showUnavailable].filter(Boolean).length;
   const hasFilters = filterCount > 0 || !!query.trim();
@@ -221,19 +252,23 @@ export function Dashboard({ theme, layout }: PluginScreenProps) {
     );
   }
   function statusPill(e: Entry) {
-    const safe = e.cleanable && !e.optional;
+    const tone = e.cleanable ? (e.optional ? c.statusWarning : c.statusSuccess) : c.foregroundMuted;
     return (
       <View
         style={{
           alignSelf: "flex-start",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 5,
           paddingHorizontal: 8,
           paddingVertical: 3,
           borderRadius: 999,
           borderWidth: 1,
-          borderColor: safe ? c.accent : border,
-          backgroundColor: safe ? c.accent + "1F" : softBg,
+          borderColor: tone,
+          backgroundColor: tone + "1A",
         }}
       >
+        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tone }} />
         <Text style={{ color: c.foreground, fontSize: 11, fontWeight: "600" }}>{statusLabel(e)}</Text>
       </View>
     );
@@ -267,10 +302,35 @@ export function Dashboard({ theme, layout }: PluginScreenProps) {
       </View>
 
       {disk && disk.total > 0 && (
-        <View style={{ borderWidth: 1, borderColor: border, borderRadius: 10, padding: 12, gap: 7 }}>
-          <View style={{ flexDirection: "row", height: 7, borderRadius: 999, overflow: "hidden", backgroundColor: border }}>
-            <View style={{ flex: Math.max(disk.used, 0), backgroundColor: c.foregroundMuted, opacity: 0.55 }} />
-            <View style={{ flex: Math.max(disk.free, 0.0001), backgroundColor: c.accent }} />
+        <View style={{ borderWidth: 1, borderColor: border, borderRadius: 10, padding: 12, gap: 9 }}>
+          <View style={{ flexDirection: "row", height: 10, borderRadius: 999, overflow: "hidden", backgroundColor: border, gap: 1 }}>
+            {layerSegments.map(segment => (
+              <View key={segment.name} style={{ flex: Math.max(segment.bytes, 0.0001), backgroundColor: segment.color }} />
+            ))}
+            {otherUsed > 0 && (
+              <View style={{ flex: Math.max(otherUsed, 0.0001), backgroundColor: c.foregroundMuted, opacity: 0.35 }} />
+            )}
+            {disk.free > 0 && (
+              <View style={{ flex: Math.max(disk.free, 0.0001), backgroundColor: c.accent }} />
+            )}
+          </View>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+            {layerSegments.map(segment => (
+              <View key={segment.name} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: segment.color }} />
+                <Text style={muted}>{segment.name} {size(segment.bytes)}</Text>
+              </View>
+            ))}
+            {otherUsed > 0 && (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: c.foregroundMuted, opacity: 0.35 }} />
+                <Text style={muted}>Other used {size(otherUsed)}</Text>
+              </View>
+            )}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: c.accent }} />
+              <Text style={muted}>Free {size(disk.free)}</Text>
+            </View>
           </View>
           <Text style={muted}>{size(disk.used)} used · {size(disk.free)} free of {size(disk.total)}</Text>
         </View>
