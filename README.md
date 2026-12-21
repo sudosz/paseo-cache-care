@@ -14,10 +14,11 @@ Requires Paseo 0.15.4 or later. Open **Cache Care** in the sidebar, scan the hos
 
 | Layer | Tools |
 | --- | --- |
-| Downloads | npm, pip, Cargo, uv, pnpm, Yarn, Conda |
-| Build | Go build cache, workspace Rust incremental output, Python bytecode |
+| Downloads | npm, pip, Cargo, uv, pnpm, Yarn, Conda, Playwright/agent-browser/Copilot caches |
+| Build | Go build cache, workspace Rust target/incremental output, Node dependencies, Python environments, Python bytecode |
+| Temporary | Old project-shaped temp copies under `/tmp`; project-local `.runtime`/`.noop` scratch dirs |
 | System | APT, DNF, YUM, Zypper, Pacman via paccache, APK, Homebrew |
-| Containers | Docker build cache, dangling images, old stopped containers |
+| Containers | Docker build cache, dangling images, old stopped containers, dangling volumes |
 | Environments | Optional Go module cleanup; pyenv detection |
 | Android | ADB and Gradle detection (inspection only) |
 
@@ -31,9 +32,12 @@ Command availability, operating system, permissions, and cache directories are d
 - Known cache paths are checked for symlinks. Nested symlinks are removed rather than followed.
 - Protected roots (`/`, `/home/paseo`, `/opt/paseo`, `/workspace`, `/var`, …) and workspace project roots are refused even if a future catalog entry is wrong.
 - Recognized build/package processes block cleanup. This is best effort: keep agents idle; a new process could start after the check.
-- Docker volumes, agent history, databases, installed Python environments, and Android device data are not deleted.
-- Homebrew cleanup and stopped-container cleanup are optional because they can remove old installed versions or writable container layers.
+- Docker volumes, agent history, databases, installed Python environments, and Android device data are not deleted automatically. Dangling Docker volumes are an explicit optional action; review them first because they can contain persistent data.
+- Temporary project directories under `/tmp` are optional candidates only when they are at least seven days old, contain a project manifest and a real build/dependency directory, and are not referenced by a running process. Active temp paths and symlinks are skipped.
+- Workspace artifact entries (`target`, `node_modules`, `.venv`, `.runtime`, `.noop`) are optional; the UI warns when they look like installed environments or project-local data. Review before selecting.
+- Homebrew cleanup, stopped-container cleanup, and dangling-volume cleanup are optional because they can remove old installed versions, writable container layers, or data volumes.
 - Linux is the initial target. UI uses React Native primitives for desktop/mobile. Other platforms and native mobile rendering need wider testing.
+- Visibility is limited to the daemon filesystem and its mounts. Host paths outside `/workspace` and `/home/paseo` are not visible inside a containerized Paseo daemon; a containerized daemon also has no Docker daemon/socket unless explicitly mounted. Docker adapters remain unavailable there instead of guessing.
 - v0.1 project discovery scans immediate directories under `/workspace`. Custom roots, configurable retention, persistent history, environment selection, and further package managers are future work.
 - Cache paths currently use common defaults; custom tool-specific cache locations are not inferred.
 

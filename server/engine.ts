@@ -8,7 +8,17 @@ import { join, delimiter } from "node:path";
 import { catalog, type Adapter } from "./catalog";
 import type { Entry } from "../shared/contracts";
 import { blockingProcesses } from "./activity";
+import { discoverTempDirs, pathInUse } from "./temp";
 const exec = promisify(execFile);
+
+const WORKSPACE_ARTIFACTS = [
+  ["target", "rust-target", "Rust target output", "Build", "Rebuildable Cargo build output; release and debug artifacts are recreated by cargo."],
+  ["node_modules", "node-modules", "Node dependencies", "Build", "Installed Node dependencies; reinstall with the project package manager."],
+  [".venv", "python-venv", "Python virtual environment", "Build", "Project Python virtual environment; recreate with the project's dependency tool."],
+  ["venv", "python-venv", "Python virtual environment", "Build", "Project Python virtual environment; recreate with the project's dependency tool."],
+  [".runtime", "project-runtime", "Project runtime data", "Temporary", "Project-local runtime/test data; review contents before removing."],
+  [".noop", "project-runtime", "Project test scratch", "Temporary", "Project-local test/scratch data; review contents before removing."],
+] as const;
 /** Paths that must never be treated as a cache, even if a future catalog entry is wrong. */
 const PROTECTED = new Set([
   "/", "/home", "/home/paseo", "/root", "/opt", "/opt/paseo", "/opt/bifrost",
@@ -28,6 +38,14 @@ export async function validDirectory(path: string) {
 export async function clearDirectory(path: string) {
   if (!await validDirectory(path)) throw new Error("Cache path missing or contains a symbolic link.");
   for (const name of await readdir(path)) await rm(join(path, name), { recursive: true, force: true });
+}
+export async function removeTempDir(path: string) {
+  assertSafeCachePath(path);
+  if (!path.startsWith("/tmp/") || path.slice(5).includes("/")) {
+    throw new Error("Refusing non-temp path.");
+  }
+  if (!await validDirectory(path)) throw new Error("Temp path missing or contains a symbolic link.");
+  await rm(path, { recursive: true, force: true });
 }
 async function diskInfo() {
   try {
@@ -81,13 +99,24 @@ async function scanHost() {
   const adapters = catalog();
   // Immediate workspace roots only. Never traverse installed environments.
   try {
-    for (const d of (await readdir("/workspace", { withFileTypes: true })).slice(0, 12)) {
+    for (const d of (await readdir("/workspace", { withFileTypes: true })).slice(0, 24)) {
       if (Date.now() >= deadline) break;
       if (!d.isDirectory()) continue;
       const root = join("/workspace", d.name);
       adapters.push({ id: `rust:${d.name}`, name: `${d.name} · Rust incremental`, layer: "Build", description: "Rebuildable debug incremental objects; release binaries are preserved.", path: join(root, "target/debug/incremental") });
+      for (const [dir, kind, label, layer, description] of WORKSPACE_ARTIFACTS) {
+        const path = join(root, dir);
+        if (await validDirectory(path)) adapters.push({ id: `ws:${d.name}:${kind}:${dir}`, name: `${d.name} · ${label}`, layer, description, path, optional: true });
+      }
       const { stdout } = await exec("find", [root, "-maxdepth", "7", "(", "-name", "node_modules", "-o", "-name", ".venv", "-o", "-name", "venv", "-o", "-name", ".git", "-o", "-name", "target", "-o", "-name", ".runtime", ")", "-prune", "-o", "-type", "d", "-name", "__pycache__", "-print0", "-prune"], { timeout: budget(1500), killSignal: "SIGKILL", maxBuffer: 1024 * 1024 }).catch(() => ({ stdout: "" }));
       stdout.split("\0").filter(Boolean).slice(0, 100).forEach(path => adapters.push({ id: `py:${path}`, name: `${d.name} · Python bytecode`, layer: "Build", description: "Regenerated Python bytecode.", path }));
+    }
+  } catch {}
+  // Old project-shaped copies left in the daemon's /tmp. Optional and guarded by age, markers and process checks.
+  try {
+    for (const path of (await discoverTempDirs("/tmp")).slice(0, 40)) {
+      const name = path.slice("/tmp/".length);
+      adapters.push({ id: `tmp:${name}`, name: `${name} · temp project`, layer: "Temporary", description: "Temporary project copy with build/dependency artifacts, untouched for 7+ days. Check it is not in use before deleting.", path, optional: true, removeRoot: true });
     }
   } catch {}
   const entries: Entry[] = [];
@@ -140,7 +169,11 @@ export async function cleanup({ token, ids }: { token: string; ids: string[] }) 
         const { stdout } = await exec("ps", ["-eo", "pid=,stat=,comm="], { timeout: 5000 });
         const blockers = blockingProcesses(a.id, stdout);
         if (blockers.length) throw new Error(`Skipped: this cache may be in use by ${blockers.join(", ")}. Stop those processes before retrying this action.`);
-        if (a.path) await clearDirectory(a.path);
+        if (a.path && (a.removeRoot || a.id.startsWith("ws:") || a.id.startsWith("tmp:")) && await pathInUse(a.path)) {
+          throw new Error("Skipped: this path is referenced by a running process.");
+        }
+        if (a.removeRoot) await removeTempDir(a.path!);
+        else if (a.path) await clearDirectory(a.path);
         else { const result = await exec(a.command!, a.args!, { timeout: 120000, maxBuffer: 1024 * 1024 }); results.push({ id: a.id, ok: true, message: result.stdout.slice(-2000) || "Native cleanup completed." }); continue; }
         if (a.path) sizeCache.delete(a.path);
         results.push({ id: a.id, ok: true, message: "Cache contents removed. Future builds may regenerate them." });

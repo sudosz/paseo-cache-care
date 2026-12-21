@@ -7,7 +7,7 @@ import { formatBytes } from "../shared/format";
 
 const size = (n: number | null, native = false) => formatBytes(n, { native });
 const sizeLabel = (e: Entry) => size(e.bytes, !e.path);
-const layers = ["All", "Downloads", "Build", "System", "Containers", "Environments", "Android"];
+const layers = ["All", "Downloads", "Build", "Temporary", "System", "Containers", "Environments", "Android"];
 
 export function Dashboard({ theme, layout }: PluginScreenProps) {
   const scanRpc = useRpc(scan);

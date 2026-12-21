@@ -15,3 +15,11 @@ test("long-running Go and uv processes do not block unrelated caches", () => {
 test("Rust builds block Rust caches; zombie processes do not", () => {
   assert.deepEqual(blockingProcesses("rust:app", "42 Sl cargo\n43 R rustc\n44 Z rustc"), ["cargo (PID 42)", "rustc (PID 43)"]);
 });
+
+test("workspace artifacts and Docker map to relevant process guards", () => {
+  const processes = "1 Sl cargo\n2 Sl docker\n3 Sl npm\n4 Sl uv\n";
+  assert.deepEqual(blockingProcesses("ws:app:rust-target:target", processes), ["cargo (PID 1)"]);
+  assert.deepEqual(blockingProcesses("ws:app:node-modules:node_modules", processes), ["npm (PID 3)"]);
+  assert.deepEqual(blockingProcesses("ws:app:python-venv:.venv", processes), ["uv (PID 4)"]);
+  assert.deepEqual(blockingProcesses("docker-volumes", processes), ["docker (PID 2)"]);
+});

@@ -32,3 +32,10 @@ test("catalog keeps environment and device actions inspection-only", () => {
   for (const id of ["adb", "pyenv", "gradle"]) assert.equal(catalog().find(a => a.id === id)?.inspect, true);
   assert.ok(catalog().filter(a => a.command === "docker").every(a => !a.args?.includes("--volumes")));
 });
+
+test("new cleanup adapters are optional and explicit", () => {
+  for (const id of ["playwright", "agent-browser", "copilot", "docker-volumes"]) {
+    assert.equal(catalog().find(a => a.id === id)?.optional, true);
+  }
+  assert.deepEqual(catalog().find(a => a.id === "docker-volumes")?.args, ["volume", "prune", "--force"]);
+});
