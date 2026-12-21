@@ -41,11 +41,13 @@ Command availability, operating system, permissions, and cache directories are d
 - v0.1 project discovery scans immediate directories under `/workspace`. Custom roots, configurable retention, persistent history, environment selection, and further package managers are future work.
 - Cache paths currently use common defaults; custom tool-specific cache locations are not inferred.
 
-## Space visibility
+## Space visibility and controls
 
-The dashboard shows total/free/used disk space, warns below 10 GiB free, and lists the largest entries under `/workspace` as a read-only size map. After cleanup it reports the measured free-space change. These checks never delete anything.
+The dashboard shows total/free/used disk space and a usage bar, warns below 10 GiB free, and lists the largest entries under `/workspace` as a read-only size map. After cleanup it reports the measured free-space change. These checks never delete anything.
 
-Rows are labelled **Safe** or **Your call**; optional actions start unticked and are never selected by “Select all visible”.
+Filter by layer, type (Safe / Your call / Inspection), availability, or selected items; search by name, layer, or path; and sort by size, name, or layer with a direction toggle. Layer chips show counts. The cleanup plan lists selected actions with remove buttons and highlights optional selections.
+
+Rows are labelled **Safe** or **Your call**; optional actions start unticked and are never selected by “Select all visible” as safe-only; “Select non-optional” selects safe actions only. “Select all visible” includes optional actions explicitly.
 
 
 ## Develop
