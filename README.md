@@ -45,7 +45,7 @@ Command availability, operating system, permissions, and cache directories are d
 
 The dashboard shows total/free/used disk space and a usage bar, warns below 10 GiB free, and lists the largest entries under `/workspace` as a read-only size map. After cleanup it reports the measured free-space change. These checks never delete anything.
 
-Filter by layer, type (Safe / Your call / Inspection), availability, or selected items; search by name, layer, or path; and sort by size, name, or layer with a direction toggle. Layer chips show counts. The cleanup plan lists selected actions with remove buttons and highlights optional selections.
+Filter by layer, type (Safe / Your call / Inspection), availability, or selected items via the compact Filters control in the list header; search by name, layer, or path; and sort by clicking Name, Layer, or Size column headers. Layer chips show counts. The cleanup plan lists selected actions with remove buttons and highlights optional selections.
 
 Rows are labelled **Safe** or **Your call**; optional actions start unticked and are never selected by “Select all visible” as safe-only; “Select non-optional” selects safe actions only. “Select all visible” includes optional actions explicitly.
 
