@@ -600,7 +600,6 @@ export function Dashboard({ theme, layout }: PluginScreenProps) {
                 </Pressable>
               </View>
             ))}
-            {selected.length > 40 && <Text style={text}>Maximum 40 actions per run. Deselect some actions first.</Text>}
             {confirm && (
               <Text style={text}>
                 Run these {selected.length} actions? Deleted caches must be rebuilt. Keep agents and builds idle.
@@ -613,7 +612,7 @@ export function Dashboard({ theme, layout }: PluginScreenProps) {
                 else cleanup.mutate({ token: inspect.data!.token, ids: selected });
               },
               true,
-              working || !selected.length || selected.length > 40,
+              working || !selected.length,
             )}
             <Text style={muted}>No background polling. No automatic sudo. Scans expire after five minutes.</Text>
           </View>

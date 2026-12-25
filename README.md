@@ -15,7 +15,7 @@ Requires Paseo 0.15.4 or later. Open **Cache Care** in the sidebar, scan the hos
 | Layer | Tools |
 | --- | --- |
 | Downloads | npm, pip, Cargo, uv, pnpm, Yarn, Conda, Playwright/agent-browser/Copilot caches |
-| Build | Go build cache, workspace Rust target/incremental output, Node dependencies, Python environments, Python bytecode |
+| Build | Go build cache, workspace Rust target/incremental output, Node dependencies, Python environments, one grouped Python bytecode action per workspace project |
 | Temporary | Old project-shaped temp copies under `/tmp`; project-local `.runtime`/`.noop` scratch dirs |
 | System | APT, DNF, YUM, Zypper, Pacman via paccache, APK, Homebrew |
 | Containers | Docker build cache, dangling images, old stopped containers, dangling volumes |
@@ -27,7 +27,7 @@ Command availability, operating system, permissions, and cache directories are d
 ## Boundaries
 
 - Nothing runs on a schedule. Scanning does not delete files.
-- Cleanup requires an explicit selection and confirmation. Scan tokens expire after five minutes and are consumed by cleanup.
+- Cleanup requires an explicit selection and confirmation. Scan tokens expire after five minutes and are consumed by cleanup. There is no fixed per-run action count cap; repeated folder paths discovered in a scan are collapsed to one action.
 - Fixed command arguments execute without a shell. No automatic sudo.
 - Known cache paths are checked for symlinks. Nested symlinks are removed rather than followed.
 - Protected roots (`/`, `/home/paseo`, `/opt/paseo`, `/workspace`, `/var`, …) and workspace project roots are refused even if a future catalog entry is wrong.

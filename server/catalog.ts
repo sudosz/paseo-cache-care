@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { homedir } from "node:os";
 import { join } from "node:path";
-export type Adapter = { id: string; name: string; layer: string; description: string; optional?: boolean; command?: string; args?: string[]; path?: string; root?: boolean; inspect?: boolean; removeRoot?: boolean; platforms?: string[] };
+export type Adapter = { id: string; name: string; layer: string; description: string; optional?: boolean; command?: string; args?: string[]; path?: string; paths?: string[]; root?: boolean; inspect?: boolean; removeRoot?: boolean; platforms?: string[] };
 export function catalog(home = homedir()): Adapter[] {
   const cache = (id: string, name: string, layer: string, description: string, path: string, command?: string): Adapter => ({ id, name, layer, description, path: join(home, path), command });
   return [

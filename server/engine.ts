@@ -39,6 +39,21 @@ export async function clearDirectory(path: string) {
   if (!await validDirectory(path)) throw new Error("Cache path missing or contains a symbolic link.");
   for (const name of await readdir(path)) await rm(join(path, name), { recursive: true, force: true });
 }
+
+/** Collapse duplicate folder actions and duplicate adapter ids so one folder is offered once. */
+export function dedupeAdapters(adapters: Adapter[]): Adapter[] {
+  const seenIds = new Set<string>();
+  const seenPaths = new Set<string>();
+  return adapters.filter(adapter => {
+    if (seenIds.has(adapter.id)) return false;
+    const paths = (adapter.paths?.length ? adapter.paths : adapter.path ? [adapter.path] : [])
+      .map(path => path.replace(/\/+$/, "") || "/");
+    if (paths.some(path => seenPaths.has(path))) return false;
+    seenIds.add(adapter.id);
+    for (const path of paths) seenPaths.add(path);
+    return true;
+  });
+}
 export async function removeTempDir(path: string) {
   assertSafeCachePath(path);
   if (!path.startsWith("/tmp/") || path.slice(5).includes("/")) {
@@ -109,7 +124,17 @@ async function scanHost() {
         if (await validDirectory(path)) adapters.push({ id: `ws:${d.name}:${kind}:${dir}`, name: `${d.name} · ${label}`, layer, description, path, optional: true });
       }
       const { stdout } = await exec("find", [root, "-maxdepth", "7", "(", "-name", "node_modules", "-o", "-name", ".venv", "-o", "-name", "venv", "-o", "-name", ".git", "-o", "-name", "target", "-o", "-name", ".runtime", ")", "-prune", "-o", "-type", "d", "-name", "__pycache__", "-print0", "-prune"], { timeout: budget(1500), killSignal: "SIGKILL", maxBuffer: 1024 * 1024 }).catch(() => ({ stdout: "" }));
-      stdout.split("\0").filter(Boolean).slice(0, 100).forEach(path => adapters.push({ id: `py:${path}`, name: `${d.name} · Python bytecode`, layer: "Build", description: "Regenerated Python bytecode.", path }));
+      const pycachePaths = stdout.split("\0").filter(Boolean);
+      if (pycachePaths.length) {
+        adapters.push({
+          id: `py:${d.name}`,
+          name: `${d.name} · Python bytecode`,
+          layer: "Build",
+          description: `${pycachePaths.length} __pycache__ ${pycachePaths.length === 1 ? "folder" : "folders"} in this project; regenerated on the next build.`,
+          path: root,
+          paths: pycachePaths,
+        });
+      }
     }
   } catch {}
   // Old project-shaped copies left in the daemon's /tmp. Optional and guarded by age, markers and process checks.
@@ -119,12 +144,14 @@ async function scanHost() {
       adapters.push({ id: `tmp:${name}`, name: `${name} · temp project`, layer: "Temporary", description: "Temporary project copy with build/dependency artifacts, untouched for 7+ days. Check it is not in use before deleting.", path, optional: true, removeRoot: true });
     }
   } catch {}
+  const uniqueAdapters = dedupeAdapters(adapters);
+  const adapterById = new Map(uniqueAdapters.map(adapter => [adapter.id, adapter]));
   const entries: Entry[] = [];
-  for (const a of adapters) {
+  for (const a of uniqueAdapters) {
     let available = !a.platforms || a.platforms.includes(process.platform);
     let reason = available ? "Ready" : "Unsupported operating system";
     if (available && a.command && !await commandExists(a.command)) { available = false; reason = `${a.command} not installed`; }
-    if (available && a.path && !await validDirectory(a.path)) { available = false; reason = "Cache absent or linked path"; }
+    if (available && a.path && !a.paths && !await validDirectory(a.path)) { available = false; reason = "Cache absent or linked path"; }
     if (available && a.root && process.getuid?.() !== 0) { available = false; reason = "Needs host root; no automatic sudo"; }
     if (available && a.command === "docker") {
       try { await exec("docker", ["info", "--format", "{{.ServerVersion}}"], { timeout: budget(1500), killSignal: "SIGKILL" }); } catch { available = false; reason = "Docker daemon unavailable or access denied"; }
@@ -140,17 +167,46 @@ async function scanHost() {
       const entry = pending[next++];
       entry.reason = "Size unavailable (scan budget)";
       if (Date.now() >= deadline) continue;
+      const adapter = adapterById.get(entry.id);
       try {
-        const { stdout } = await exec("du", ["-sk", entry.path!], { timeout: budget(5000), killSignal: "SIGKILL", maxBuffer: 65536 });
-        const bytes = Number(stdout.trim().split(/\s+/)[0]) * 1024;
-        if (Number.isFinite(bytes) && bytes >= 0) { entry.bytes = bytes; entry.reason = entry.cleanable ? "Ready" : "Inspection only"; sizeCache.set(entry.path!, bytes); }
+        let bytes = 0;
+        let complete = true;
+        if (adapter?.paths?.length) {
+          // One du call per project instead of one per __pycache__ folder keeps scans fast.
+          const chunkSize = 80;
+          for (let i = 0; i < adapter.paths.length; i += chunkSize) {
+            if (Date.now() >= deadline) { complete = false; break; }
+            const chunk = adapter.paths.slice(i, i + chunkSize);
+            try {
+              const { stdout } = await exec("du", ["-sk", ...chunk], { timeout: budget(5000), killSignal: "SIGKILL", maxBuffer: 1024 * 1024 });
+              for (const line of stdout.split("\n")) {
+                const match = line.match(/^(\d+)\s+/);
+                if (match) bytes += Number(match[1]) * 1024;
+              }
+            } catch (error) {
+              complete = false;
+              const stdout = String((error as { stdout?: string })?.stdout ?? "");
+              for (const line of stdout.split("\n")) {
+                const match = line.match(/^(\d+)\s+/);
+                if (match) bytes += Number(match[1]) * 1024;
+              }
+              break;
+            }
+          }
+        } else {
+          const { stdout } = await exec("du", ["-sk", entry.path!], { timeout: budget(5000), killSignal: "SIGKILL", maxBuffer: 65536 });
+          const parsed = Number(stdout.trim().split(/\s+/)[0]) * 1024;
+          if (!Number.isFinite(parsed) || parsed < 0) complete = false; else bytes = parsed;
+        }
+        if (complete && Number.isFinite(bytes) && bytes >= 0) { entry.bytes = bytes; entry.reason = entry.cleanable ? "Ready" : "Inspection only"; sizeCache.set(entry.path!, bytes); }
+        else throw new Error("Incomplete size scan");
       } catch {
         const known = sizeCache.get(entry.path!);
         if (known !== undefined) { entry.bytes = known; entry.reason = "Last known size (scan budget)"; }
       }
     }
   }));
-  snapshot = { token: randomUUID(), at: Date.now(), adapters: adapters.filter(a => entries.find(e => e.id === a.id)?.cleanable) };
+  snapshot = { token: randomUUID(), at: Date.now(), adapters: uniqueAdapters.filter(a => entries.find(e => e.id === a.id)?.cleanable) };
   const [disk, space] = await Promise.all([diskInfo(), workspaceSpace()]);
   return { token: snapshot.token, platform: process.platform, entries, disk, space };
 }
@@ -171,6 +227,18 @@ export async function cleanup({ token, ids }: { token: string; ids: string[] }) 
         if (blockers.length) throw new Error(`Skipped: this cache may be in use by ${blockers.join(", ")}. Stop those processes before retrying this action.`);
         if (a.path && (a.removeRoot || a.id.startsWith("ws:") || a.id.startsWith("tmp:")) && await pathInUse(a.path)) {
           throw new Error("Skipped: this path is referenced by a running process.");
+        }
+        if (a.paths?.length) {
+          const failures = [];
+          let cleared = 0;
+          for (const path of a.paths) {
+            try { await clearDirectory(path); cleared += 1; sizeCache.delete(path); }
+            catch (e) { failures.push(e instanceof Error ? e.message : String(e)); }
+          }
+          if (a.path) sizeCache.delete(a.path);
+          if (failures.length) results.push({ id: a.id, ok: false, message: `Cleared ${cleared} of ${a.paths.length} __pycache__ folders. ${failures[0]}` });
+          else results.push({ id: a.id, ok: true, message: `Cleared ${cleared} __pycache__ folders. Future builds may regenerate them.` });
+          continue;
         }
         if (a.removeRoot) await removeTempDir(a.path!);
         else if (a.path) await clearDirectory(a.path);
